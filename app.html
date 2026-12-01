@@ -259,7 +259,7 @@ window.addEventListener('offline',()=>{if(sbm&&state==='ready'){offline=true;pai
 const sbErr=()=>{const x=new Error('sb');x.code='unavailable';return x};
 async function sbLoad(){const r=await sb.from('plans').select('id,data,updated_at').order('updated_at',{ascending:false}).limit(1);if(r.error)throw r.error;return r.data&&r.data[0]||null}
 // Saving checks that nobody else saved since we last loaded (updated_at). If someone did, nothing is overwritten and the person chooses which version to keep.
-function sbRef(){return{set:async d=>{try{if(planId){const r=await sb.from('plans').update({data:d}).eq('id',planId).eq('updated_at',planAt).select('updated_at');if(r.error)throw r.error;
+function sbRef(){return{delete:async()=>{if(!planId){const c=await sbLoad();if(!c)return;planId=c.id}const r=await sb.from('plans').delete().eq('id',planId).select('id');if(r.error)throw r.error;if(!r.data||!r.data.length){const x=new Error('denied');x.code='invalid_argument';throw x}planId=null;planAt=null;cacheClear()},set:async d=>{try{if(planId){const r=await sb.from('plans').update({data:d}).eq('id',planId).eq('updated_at',planAt).select('updated_at');if(r.error)throw r.error;
 if(!r.data||!r.data.length){const cur=await sbLoad();if(cur&&cur.updated_at!==planAt){const x=new Error('conflict');x.code='conflict';x.row=cur;throw x}throw new Error('not saved')}
 planAt=r.data[0].updated_at}
 else{const r=await sb.from('plans').insert({data:d}).select('id,updated_at').single();if(r.error)throw r.error;planId=r.data.id;planAt=r.data.updated_at}}catch(e){if(e&&e.code==='conflict')throw e;throw sbErr()}}}}
