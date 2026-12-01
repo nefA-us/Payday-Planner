@@ -353,7 +353,7 @@ return{grp,ds,order:orderDebts(ds),wk,all:sim.all===null?null:sim.all+1}}
 function debtPlanCard(dp,t0){return `<div class="card" style="margin-bottom:10px"><h2>Debt payoff plan: ${MN[mth()]}</h2><div class="small" style="margin-bottom:6px">${METH[mth()]} Change the method in Settings.</div>`+dp.order.map((g,i)=>`<div class="row"><span>${i+1}. ${esc(g.n)} <span class="small">${g.i?(+g.i)+'% APR · ':''}${fmt(g.o)} owed</span></span><b class="${i?'':'inc'}">${i?'next':'target now'}</b></div>`).join('')+`<div class="small" style="margin-top:6px">${dp.all?'All debts paid around '+sdy(addD(t0,dp.all*7))+' (estimate). ':'At this pace the debts would not be paid off. '}Minimums stay in your bills, and when a debt is paid off its minimum rolls to the next one.</div></div>`}
 // Forecast: budget weeks start on payday; each paycheck funds that week's bills.
 const HW=4; // heavy-week look-ahead: a week only holds money for heavy weeks up to this many weeks later
-function forecast(N){const as=pd(S.set.asof),w0=wkStart(today()),bal=+S.set.bal,buf=+S.set.buf,W=[],BR=budgetReserves(N,w0);
+function forecast(N){const PM={};(S.hist||[]).forEach(h=>{if(h.t==='acc'&&h.w){(PM[h.w]=PM[h.w]||{})[h.g]=(PM[h.w][h.g]||0)+(+h.a||0)}});const as=pd(S.set.asof),w0=wkStart(today()),bal=+S.set.bal,buf=+S.set.buf,W=[],BR=budgetReserves(N,w0);
 for(let i=0;i<N;i++){const a=addD(w0,i*7),b=addD(a,6);let inc=0,exp=0,pinc=0,pexp=0;
 items(i===0&&as<a?as:a,b).forEach(x=>{if(x.d<as)return;const m=+x.a;if(x.e.t==='i'){inc+=m;if(x.p)pinc+=m}else{exp+=m;if(x.p)pexp+=m}});
 const ri=inc-pinc,bud=BR[i].t,re=exp-pexp+bud;
@@ -368,6 +368,7 @@ S.g.forEach(g=>{if(g.k==='d'){const o={id:g.id,k:'d',rem:Math.max(0,+g.o||0),r:(
 let gg=null;if(grp){gg={id:'D',k:'d',rf:()=>DS.reduce((s,d)=>s+(d.rem>.5?Math.max(0,d.rem*(1+d.r)-d.mw):0),0),dated:DS.some(d=>d.dated),more:true,p:Math.max(...DS.map(d=>d.p)),need:0,rem:0,r:0,mw:0};G.push(gg)}
 let start=bal,saved=0;
 W.forEach((w,i)=>{w.start=start;w.end=start+w.net;start=w.end;
+const PD=PM[ymd(w.a)]||{};let Pt=0;S.g.forEach(g=>{Pt+=PD[g.id]||0});G.forEach(g=>{if(!g.rf&&PD[g.id])g.rem+=PD[g.id]});DS.forEach(d=>{if(PD[d.id])d.rem+=PD[d.id]});
 w.held=0;for(let k=0;k<=i;k++)for(const j in W[k].R)if(+j>i)w.held+=W[k].R[j];
 w.avail=w.end-w.held-saved-buf;
 w.nd={};w.left={};
@@ -375,14 +376,15 @@ const nW=g=>Math.max(1,Math.ceil(Math.round((pd(g.d)-w.a)/DAY)/7));
 G.forEach(g=>{if(g.dated&&!g.rf){const n=nW(g);g.need=g.k==='d'?Math.max(0,pay(g.rem,g.r,n)-g.mw):g.rem/n;w.nd[g.id]=g.need;w.left[g.id]=n}});
 DS.forEach(d=>{if(d.dated&&d.rem>.5){const n=nW(d);d.need=Math.max(0,pay(d.rem,d.r,n)-d.mw);w.nd[d.id]=d.need;w.left[d.id]=n}});
 if(gg)gg.need=DS.reduce((s,d)=>s+(d.dated&&d.rem>.5?d.need:0),0);
-const alw=Math.min(Math.max(0,+S.set.allow||0),Math.max(0,w.avail)),accd=i===0&&S.acc[ymd(w.a)],cap=Math.max(0,w.avail-alw);w.alw=alw;w.gd=accd?Object.fromEntries(G.map(g=>[g.id,0])):dist(cap,G);
+const avG=w.avail+Pt,alw=Math.min(Math.max(0,+S.set.allow||0),Math.max(0,avG)),cap=Math.max(0,avG-alw);w.alw=alw;w.gd=dist(cap,G);
 // Debt share: only this percent of the spare money goes to debt payoff; the rest stays left over. A debt with a target date still gets what that date needs.
 const pcs=k=>Math.min(100,Math.max(0,S.set[k]==null?100:+S.set[k]))/100,dpc=pcs('dpct'),spc=pcs('spct');G.forEach(g=>{const f=g.k==='d'?dpc:spc;if(f<1&&w.gd[g.id]){const fl=Math.min(w.gd[g.id],g.need||0);w.gd[g.id]=Math.max(fl,w.gd[g.id]*f)}});
-w.goal=Object.values(w.gd).reduce((s,x)=>s+x,0);saved+=w.goal+alw;
 if(gg){let X=(w.gd.D||0)+DS.reduce((s,d)=>s+(d.rem<=.5?d.mw:0),0);delete w.gd.D;DS.forEach(d=>w.gd[d.id]=0);
 [...DS].filter(d=>d.rem>.5).sort(mth()==='s'?(a,b)=>a.rem-b.rem:(a,b)=>(b.r-a.r)||(a.rem-b.rem)).forEach(d=>{const x=Math.min(X,Math.max(0,d.rem*(1+d.r)-d.mw));w.gd[d.id]=x;X-=x})}
 G.forEach(g=>{if(g.rf)return;const x=w.gd[g.id]||0;g.rem=g.k==='d'?Math.max(0,g.rem*(1+g.r)-g.mw-x):Math.max(0,g.rem-x)});
 DS.forEach(d=>{const x=w.gd[d.id]||0;d.rem=d.rem>.5?Math.max(0,d.rem*(1+d.r)-d.mw-x):0});
+// What is still left to pay this week: the plan minus anything already marked paid for this week.
+const gx=w.gd;w.gd={};S.g.forEach(g=>{w.gd[g.id]=Math.max(0,(gx[g.id]||0)-(PD[g.id]||0))});w.goal=Object.values(w.gd).reduce((q,x)=>q+x,0);saved+=w.goal+alw;
 w.status=w.end<0?'short':w.ri>=w.re?'ok':'reserve'});
 return W}
 // Undo
@@ -522,8 +524,8 @@ h+=`<div class="grid" style="margin-top:10px"><div class="card"><h2>Payday plan<
 <div class="row"><span>− Safety buffer</span><b>${fmt(S.set.buf)}</b></div>
 <div class="row"><span><b>Free to use</b></span><b>${fmt(Math.max(0,w.avail))}</b></div></div>`;
 const acc=S.acc[ymd(w.a)];
-h+=`<div class="card"><h2>Goal recommendation</h2>`+(S.g.length?S.g.map(g=>`<div class="row"><span>${esc(g.n)}${g.k==='d'?' <span class="small">extra payment</span>':''}${w.nd[g.id]?` <span class="small">needs ${fmt(w.nd[g.id])} per payday</span>`:''}</span><b class="goal">${fmt(w.gd[g.id]||0)}</b></div>`).join(''):'<div class="small">Add a goal to get a recommendation.</div>')+
-(acc?'<div class="small"><b>Accepted for this week.</b>'+(S.hist||[]).filter(x=>x.t==='acc'&&x.w===ymd(w.a)).map(x=>' '+esc(x.n)+' '+fmt(x.a)+'.').join('')+' That money was taken out of your balance on hand. Move it to your savings or debt payment, then check your balance in Settings. See Goals for the history.</div>':w.goal>0?'<div class="acts"><button class="btn" id="bAcc" type="button">Accept</button></div><div class="small">Accepting records these amounts in your contribution history and takes them out of your balance on hand, so the money is not planned twice. Move the money to your savings or debt payment when you accept.</div>':'')+`</div></div>`;
+h+=`<div class="card"><h2>Goal recommendation</h2>`+(S.g.length?S.g.map(g=>payRows(w,g,true)).join(''):'<div class="small">Add a goal to get a recommendation.</div>')+
+(w.goal>.5?'<div class="acts"><button class="btn" id="bAcc" type="button">Pay all planned</button></div>':'')+(S.g.length?'<div class="small">Tap Paid on a goal after you move the money, and change the amount if it was different. Paying takes it out of your balance on hand and adds it to the goal, so it is never planned twice. You can also pay ahead for a later week on the Calendar tab, under Pay plan by week.</div>':'')+`</div></div>`;
 const al=[];W.forEach((x,i)=>{if(x.status==='short')al.push(`<div class="alert bad">Week of ${sd(x.a)} ends ${fmt(x.end)}. Cut spending or move a bill before then.</div>`);
 if(i>0&&x.re>x.ri&&x.short<.5)al.push(`<div class="alert">Heavy week starting ${sd(x.a)}: bills and budgets are ${fmt(x.re-x.ri)} above pay.</div>`)});
 if(w.res>0)al.unshift(`<div class="alert">Set aside <b>${fmt(w.res)}</b> from this week’s pay toward upcoming heavy weeks.</div>`);
@@ -554,7 +556,7 @@ h+=`<h2 style="margin-top:12px">This month</h2><div class="card">`+(mo.map(x=>or
 return h}
 function psum(rs,W){const p=addD(rs,+S.set.payday),w=W.find(x=>ymd(x.a)===ymd(p));
 if(!w)return `<div class="ps"><div class="small">Pay week of ${sd(p)} has passed</div></div>`;
-const gl=S.g.filter(g=>(w.gd[g.id]||0)>.5).map(g=>`<div class="row"><span>${esc(g.n)}${g.k==='d'?' payoff':' goal'}</span><b class="goal">${fmt(w.gd[g.id])}</b></div>`).join('')||'<div class="row"><span>Goals</span><b class="goal">$0</b></div>';
+const gl=S.g.map(g=>payRows(w,g)).join('')||'<div class="row"><span>Goals</span><b class="goal">$0</b></div>';
 return `<div class="ps"><div class="psh">Paid ${sd(w.a)}, covers to ${sd(w.b)}</div><div class="row"><span>Paycheck</span><b class="inc">${fmt(w.inc)}</b></div><div class="row"><span>Upcoming expenses</span><b class="exp">${fmt(w.exp)}</b></div>${w.bud>.5?`<div class="row"><span>Budgets</span><b class="exp">${fmt(w.bud)}</b></div>`:''}<div class="row"><span>Set aside for heavy weeks</span><b class="res">${fmt(w.res)}</b></div>${gl}<div class="row"><span>Left to spend</span><b>${fmt(Math.max(0,w.avail-w.goal))}</b></div>`+(w.status==='short'?`<div class="exp"><b>⚠ Short ${fmt(-w.end)}</b></div>`:'')+`</div>`}
 function dayDlg(k){const its=items(pd(k),pd(k));dlg(`<h2>${pd(k).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</h2>`+(its.length?its.map(x=>orow(x,false)).join(''):'<div class="small">Nothing scheduled.</div>')+`<div class="acts"><button class="btn ghost" data-x type="button">Close</button><button class="btn" data-add="${k}" type="button">Add entry</button></div>`);dlgDay=k}
 function plan(){const W=forecast(10);
@@ -618,6 +620,11 @@ Object.keys(e.ex||{}).forEach(q=>{if(q>=k){ne.ex[q]=e.ex[q];delete e.ex[q]}});
 if(!Object.keys(ne.ex).length)delete ne.ex;if(e.ex&&!Object.keys(e.ex).length)delete e.ex;
 if(e.end)ne.end=e.end;e.end=ymd(addD(pd(k),-1));S.e.push(ne)}
 function balDlg(){dlg(`<h2>Update balance</h2><div class="small">Enter what your bank shows right now. The planner treats everything before today as already included in this number.</div>${fld('Bank balance now','bb',S.set.bal,'number','step="0.01"')}<div class="acts"><button class="btn ghost" data-x type="button">Cancel</button><button class="btn" data-bsave type="button">Save</button></div>`)}
+// Paying toward a goal: moves the money out of the balance and into the goal, and records it for that pay week.
+function recordPay(g,wk,amt){amt=r2(+amt);if(!g||!(amt>0))return false;S.hist=S.hist||[];if(g.k==='d'){amt=Math.min(amt,r2(+g.o||0));if(!(amt>0))return false;g.o=r2(Math.max(0,+g.o-amt))}else g.s=r2(+g.s+amt);S.set.bal=r2(+S.set.bal-amt);S.hist.push({id:S.nid++,d:ymd(today()),w:wk,g:g.id,n:g.n,k:g.k,a:amt,t:'acc'});S.hist=S.hist.slice(-300);return true}
+function payDlg(gid,wk,amt){const g=S.g.find(x=>x.id==gid);if(!g)return;const a=pd(wk);dlg(`<h2>${g.k==='d'?'Pay toward':'Add to'} ${esc(g.n)}</h2><div class="small">Pay week of ${sd(a)}. The planner suggests ${fmt(amt)}. Change the amount if you paid something different. It comes out of your balance on hand and counts for this week, so extra payments are not counted twice.</div>${fld('Amount paid','gpa',r2(amt),'number','min="0.01" step="0.01"')}<div class="acts"><button class="btn ghost" data-x type="button">Cancel</button><button class="btn" data-gpaysave="${g.id}:${wk}" type="button">Mark paid</button></div>`)}
+function payRows(w,g,all){const wk=ymd(w.a),rm=w.gd[g.id]||0,ph=(S.hist||[]).filter(x=>x.t==='acc'&&x.g===g.id&&x.w===wk);
+return ph.map(x=>`<div class="row"><span>${esc(g.n)}${g.k==='d'?' payoff':' goal'} <span class="small">paid ${sd(pd(x.d))}</span></span><span><b class="inc">${fmt(x.a)}</b> <button class="btn ghost sm" data-hund="${x.id}" type="button">Undo</button></span></div>`).join('')+(rm>.5||(all&&!ph.length)?`<div class="row"><span>${esc(g.n)}${g.k==='d'?' payoff':' goal'}${ph.length?' <span class="small">still planned</span>':''}</span><span><b class="goal">${fmt(rm)}</b>${rm>.5?` <button class="btn ghost sm" data-gpay="${g.id}:${wk}:${r2(rm)}" type="button">Paid</button>`:''}</span></div>`:'')}
 function goalDlg(id){const g=S.g.find(x=>x.id==id)||{n:'',k:'s',t:'',s:0,d:'',p:3},db=g.k==='d';
 dlg(`<h2>${id?'Edit':'Add'} goal</h2>${fld('Name','gn',g.n)}<label>Type<select id="gk"><option value="s" ${db?'':'selected'}>Savings goal</option><option value="d" ${db?'selected':''}>Debt payoff</option></select></label>
 <div id="gs-s" ${db?'hidden':''}>${fld('Target amount','gt',g.t,'number','min="1"')}${fld('Saved so far','gs',g.s,'number','min="0"')}<div class="small">Changing this by hand does not change your balance on hand. If you moved money, update the balance in Settings too. Pressing Accept on the Dashboard does both for you.</div></div>
@@ -693,10 +700,10 @@ else{try{localStorage.removeItem('payday1')}catch(e){}S=blank()}
 $('#dlg').close();render()}
 const v=id=>$('#'+id).value;
 function after(){const d=$('#dlg');if(d.open&&dlgDay)dayDlg(dlgDay);render()}
-document.addEventListener('click',e=>{const t=e.target,c=t.closest('[data-t],[data-m],[data-sm],[data-edit],[data-add],[data-x],[data-save],[data-del],[data-goal],[data-gsave],[data-gdel],[data-sset],[data-day],[data-dismiss],[data-keep],[data-clear],[data-occ],[data-tog],[data-skip],[data-unskip],[data-cuse],[data-wclear],[data-plans],[data-checkout],[data-ckeep],[data-osave],[data-bal],[data-bsave],[data-undo],[data-bud],[data-budsave],[data-buddel],[data-sp],[data-spsave],[data-spdel],[data-ocr],[data-cdate],[data-ack],[data-notif],[data-ics],[data-hund],[data-wipe],[data-export],[data-import],[data-new]');
+document.addEventListener('click',e=>{const t=e.target,c=t.closest('[data-t],[data-m],[data-sm],[data-edit],[data-add],[data-x],[data-save],[data-del],[data-goal],[data-gsave],[data-gdel],[data-sset],[data-day],[data-dismiss],[data-keep],[data-clear],[data-occ],[data-tog],[data-skip],[data-unskip],[data-cuse],[data-wclear],[data-plans],[data-checkout],[data-ckeep],[data-osave],[data-bal],[data-bsave],[data-undo],[data-bud],[data-budsave],[data-buddel],[data-sp],[data-spsave],[data-spdel],[data-ocr],[data-cdate],[data-ack],[data-notif],[data-ics],[data-hund],[data-gpay],[data-gpaysave],[data-wipe],[data-export],[data-import],[data-new]');
 if(t.id==='stat'){if(conflictRow){conflictDlg();return}if(status==='offline'){reconnect();return}if(status==='error'){dirty=true;retried=false;flush()}return}
 if(t.id==='bSet'){if(state==='ready'&&S)setDlg();return}
-if(t.id==='bAcc'){const w=forecast(1)[0],sn=snap();S.hist=S.hist||[];S.g.forEach(g=>{const x=r2(w.gd[g.id]||0);if(!x)return;if(g.k==='d')g.o=r2(Math.max(0,+g.o-x));else g.s=r2(+g.s+x);S.set.bal=r2(+S.set.bal-x);S.hist.push({id:S.nid++,d:ymd(today()),w:ymd(w.a),g:g.id,n:g.n,k:g.k,a:x,t:'acc'})});S.hist=S.hist.slice(-300);S.acc[ymd(w.a)]=1;save();render();return toast('Plan accepted for this week',sn)}
+if(t.id==='bAcc'){const w=forecast(1)[0],sn=snap();S.g.forEach(g=>{const x=r2(w.gd[g.id]||0);if(x>.5)recordPay(g,ymd(w.a),x)});save();render();return toast('Marked as paid for this week',sn)}
 if(!c)return;const d=c.dataset;
 if('t'in d){tab=d.t;render()}else if('m'in d){cm=+d.m?new Date(cm.getFullYear(),cm.getMonth()+ +d.m,1):new Date(today().getFullYear(),today().getMonth(),1);render()}
 else if('sm'in d){spm=+d.sm?new Date(spm.getFullYear(),spm.getMonth()+ +d.sm,1):new Date(today().getFullYear(),today().getMonth(),1);render()}
@@ -731,6 +738,8 @@ else if('gsave'in d){const k=v('gk'),id=+d.gsave;if(!v('gn').trim())return;const
 if(k==='d'){if(!(+v('go')>0))return;o={n:v('gn').trim(),k:'d',o:+v('go'),i:+v('gi')||0,m:+v('gm')||0,t0:+v('g0')||+v('go'),d:v('gd'),p:+v('gp')}}
 else{if(!(+v('gt')>0))return;o={n:v('gn').trim(),k:'s',t:+v('gt'),s:+v('gs')||0,d:v('gd'),p:+v('gp')}}
 if(id){const i=S.g.findIndex(x=>x.id==id);if(i>=0){const df=r2((+o.s||0)-(+S.g[i].s||0));if(o.k==='s'&&S.g[i].k==='s'&&Math.abs(df)>=.01){S.hist=S.hist||[];S.hist.push({id:S.nid++,d:ymd(today()),w:'',g:id,n:o.n,k:'s',a:df,t:'adj'});S.hist=S.hist.slice(-300)}S.g[i]={id,...o}}}else S.g.push({id:S.nid++,...o});save();$('#dlg').close();render()}
+else if('gpay'in d){const[g,wk,am]=d.gpay.split(':');payDlg(+g,wk,+am||0)}
+else if('gpaysave'in d){const[g,wk]=d.gpaysave.split(':'),sn=snap();if(recordPay(S.g.find(x=>x.id==+g),wk,+v('gpa'))){save();$('#dlg').close();render();toast('Marked as paid',sn)}}
 else if('hund'in d){const h=(S.hist||[]).find(x=>x.id==d.hund);if(!h)return;const sn=snap(),g=S.g.find(x=>x.id==h.g);if(g){if(h.t==='acc'){if(g.k==='d')g.o=r2(+g.o+h.a);else g.s=r2(Math.max(0,+g.s-h.a));S.set.bal=r2(+S.set.bal+h.a)}else g.s=r2(Math.max(0,+g.s-h.a))}S.hist=S.hist.filter(x=>x.id!==h.id);if(h.t==='acc'&&!S.hist.some(x=>x.t==='acc'&&x.w===h.w))delete S.acc[h.w];save();render();toast('Removed that contribution',sn)}
 else if('gdel'in d){const g=S.g.find(x=>x.id==d.gdel),sn=snap();S.g=S.g.filter(x=>x.id!=d.gdel);save();$('#dlg').close();render();toast('Deleted '+(g?g.n:'goal'),sn)}
 else if('sset'in d){S.set=Object.assign({},S.set,{payday:+v('sp'),bal:+v('sb')||0,asof:v('sa')||ymd(today()),buf:+v('su')||0,method:v('sdm'),over:v('sov'),dpct:Math.min(100,Math.max(0,v('sdp')===''?100:+v('sdp')||0)),spct:Math.min(100,Math.max(0,v('ssp')===''?100:+v('ssp')||0)),allow:Math.max(0,+v('sal')||0)});save();$('#dlg').close();render()}
